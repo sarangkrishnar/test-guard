@@ -1,5 +1,0 @@
-root <- file.path(Sys.getenv("LOCALAPPDATA"),"NHS-PII-Guard-Demo")
-expected <- normalizePath(file.path(root,"hooks"),winslash="/",mustWork=FALSE)
-actual <- suppressWarnings(system2("git",c("config","--get","core.hooksPath"),stdout=TRUE,stderr=FALSE))
-healthy <- length(actual)==1L && identical(actual[1],expected) && all(file.exists(file.path(root,c("hooks/pre-commit","hooks/commit-msg","hooks/pre-push","scanner/scan.R"))))
-message(if(healthy) "[PII Guard] Configured; run synthetic commit test." else "[PII Guard] Not configured for this project.")
