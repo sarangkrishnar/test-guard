@@ -18,14 +18,14 @@ try {
     try {
         if ($Mode -ne 'message') {
             # Background job gives network requests a bounded wait.
-            $job = Start-Job -ArgumentList $cache -ScriptBlock { param($c) $env:GIT_TERMINAL_PROMPT='0'; $env:GCM_INTERACTIVE='Never'; & git --git-dir=$c fetch --quiet origin '+refs/heads/release:refs/heads/release' 2>$null; $LASTEXITCODE }
+            $job = Start-Job -ArgumentList $cache -ScriptBlock { param($c) $env:GIT_TERMINAL_PROMPT='0'; $env:GCM_INTERACTIVE='Never'; & git --git-dir=$c fetch --quiet origin '+refs/heads/main:refs/heads/main' 2>$null; $LASTEXITCODE }
             try {
                 if (!(Wait-Job $job -Timeout 12)) { throw 'Version check timed out' }
                 $result = @(Receive-Job $job)
                 if ($result[-1] -ne 0) { throw 'Version check failed' }
-                $latest = [version](& git --git-dir=$cache show 'refs/heads/release:VERSION')
+                $latest = [version](& git --git-dir=$cache show 'refs/heads/main:VERSION')
                 if ($LASTEXITCODE -ne 0) { throw 'Version unavailable' }
-                $minimum = [version](& git --git-dir=$cache show 'refs/heads/release:MINIMUM_VERSION')
+                $minimum = [version](& git --git-dir=$cache show 'refs/heads/main:MINIMUM_VERSION')
                 if ($LASTEXITCODE -ne 0 -or $minimum -gt $latest) { throw 'Invalid policy' }
                 @{latest="$latest";minimum="$minimum";checked=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json | Set-Content "$root/metadata.json" -Encoding ASCII
             } catch { Write-Host '[CDSC] Online version check failed; checking cached policy.' }
