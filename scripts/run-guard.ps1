@@ -33,8 +33,8 @@ try {
         }
         $meta = Get-Content "$root/metadata.json" -Raw | ConvertFrom-Json
         if (([DateTime]::UtcNow - ([DateTime]$meta.checked).ToUniversalTime()).TotalDays -gt 7) { throw 'Version metadata expired' }
-        if ($version -lt [version]$meta.minimum) { Write-Host '[CDSC] Mandatory update: run CDSC-PII-Guard.bat'; exit 3 }
-        if ($version -lt [version]$meta.latest) { Write-Host "[CDSC] Update available: $($meta.latest). Run CDSC-PII-Guard.bat." }
+        if ($version -lt [version]$meta.minimum) { Write-Host '[CDSC] Mandatory update: run C:/cdsc-pii-guard/CDSC-PII-Guard.bat'; exit 3 }
+        if ($version -lt [version]$meta.latest) { Write-Host "[CDSC] Update available: $($meta.latest). Run C:/cdsc-pii-guard/CDSC-PII-Guard.bat." }
     } finally { foreach ($n in $saved.Keys) { Set-Item "Env:$n" $saved[$n] } }
     # Invoke R directly from the hook shell for push stdin via a saved input file.
     if ($Mode -eq 'push') {

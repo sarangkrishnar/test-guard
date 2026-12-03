@@ -1,3 +1,3 @@
-# CDSC PII Guard demo
+# CDSC PII Guard 0.3.0
 
-The main branch is the distribution source. Increment VERSION for each approved change. MINIMUM_VERSION sets the oldest supported engine. This is a synthetic-data demonstration, not production enforcement.
+Windows pilot only. See TESTING.md in the distribution. Install from main using the management launcher. All repositories using the global dispatcher are scanned. Existing hooks run first. Complete uninstall removes the guard include and owned files. Local overrides and bypass flags remain limitations.
