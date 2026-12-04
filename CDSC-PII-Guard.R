@@ -8,6 +8,7 @@ main <- function() {
     if(length(arg)) dirname(normalizePath(sub("^--file=","",arg[1]))) else stop("Use RStudio Source or Rscript.")
   source(file.path(here,"engine/common.R"),local=TRUE)
   source(file.path(here,"engine/registration.R"),local=TRUE)
+  source(file.path(here,"engine/uninstall.R"),local=TRUE)
   original_libs <- .libPaths(); on.exit(.libPaths(original_libs),add=TRUE)
   # Stable launcher location is needed even when YAML is missing or damaged.
   root <- "C:/cdsc-pii-guard"
@@ -53,17 +54,11 @@ main <- function() {
   if(choice=="2") {
     if(!owned()) fail("Not an owned V4 installation; use original V3 manager if applicable")
     if(!identical(ask("Complete removal disables protection. Type UNINSTALL: "),"UNINSTALL")) return()
-    unregister_all(root,include,hooks)
-    # Retain unknown root entries. Refuse linked paths; review manually if present.
-    entries <- list.files(root,all.files=TRUE,full.names=TRUE,no..=TRUE,recursive=TRUE,include.dirs=TRUE)
-    if(any(nzchar(Sys.readlink(c(root,entries))),na.rm=TRUE)) fail("Linked path found; files retained")
-    names <- c("registrations.rds",basename(vapply(registered_paths(root),function(r) r$backup,"")), "Manage.R","hooks","releases","source.git","gitconfig","active.txt","policy.dcf","rscript.txt")
-    for(n in names) if(unlink(file.path(root,n),recursive=TRUE)!=0L) fail("Removal incomplete")
-    unlink(owner)
-    if(!length(list.files(root,all.files=TRUE,no..=TRUE))) unlink(root,recursive=TRUE)
-    cat("[CDSC] Removed; original hook configuration retained.\n");return()
+    uninstall_guard(root)
+    return(invisible(NULL))
   }
   if(choice!="1"||!identical(toupper(ask("Install/update from configured main and install required R packages? [Y/N]: ")),"Y")) return()
+  if(file.exists(file.path(root,"uninstall.pending.rds"))) fail("Uninstallation pending. Choose Uninstall to resume first.")
   # Bootstrap YAML before parsing configuration. Use the existing guard library
   # when possible, otherwise a temporary library; never change project packages.
   bootstrap_tmp <- tempfile("cdsc-bootstrap-")
@@ -110,6 +105,17 @@ main <- function() {
   # Guard dependency installation occurs only in manager.
   release_cfg <- load_config(file.path(dest,"config.yaml"))
   if(!identical(release_cfg$remote,url)) fail("Central release changed its source URL; review the configuration.")
+  # Reuse a compatible package already installed from the same approved source.
+  # The release still has its own independent library.
+  if(identical(release_cfg$package_repo,BOOTSTRAP_REPO)&&identical(repo,BOOTSTRAP_REPO)) {
+    lib <- library_path(dest)
+    dir.create(lib,recursive=TRUE,showWarnings=FALSE)
+    for(pkg in names(REQUIRED_PACKAGES)) {
+      from <- file.path(bootstrap,pkg)
+      if(dir.exists(from)&&!dir.exists(file.path(lib,pkg)))
+        if(!file.copy(from,lib,recursive=TRUE)) fail(paste("Cannot copy bootstrapped package",pkg))
+    }
+  }
   deps(dest,release_cfg$package_repo)
   source(file.path(dest,"tests/self-test.R"),local=TRUE); self_test(dest)
   required <- c("hooks/dispatch.sh","hooks/pre-commit","hooks/commit-msg","hooks/pre-push","engine/run.R")
@@ -120,6 +126,9 @@ main <- function() {
     if(!all(file.copy(list.files(file.path(dest,"hooks"),full.names=TRUE),hooks,overwrite=TRUE))) fail("Hook copy failed")
     Sys.chmod(list.files(hooks,full.names=TRUE),"0755")
   }
+  recovery <- file.path(root,"recovery"); dir.create(recovery,showWarnings=FALSE)
+  if(!all(file.copy(file.path(dest,"engine",c("common.R","registration.R","uninstall.R")),recovery,overwrite=TRUE)))
+    fail("Cannot install recovery manager.")
   if(!file.copy(file.path(dest,"Manage.R"),file.path(root,"Manage.R"),overwrite=TRUE)) fail("Manager launcher copy failed")
   write_one(r,file.path(root,"rscript.txt"))
   write_one(c(paste("Latest:",v),paste("Minimum:",min),paste("Checked:",as.numeric(Sys.time()))),file.path(root,"policy.dcf"))
