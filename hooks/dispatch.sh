@@ -16,12 +16,16 @@ old="$previous/$name"
 if [ -f "$old" ] && [ "$old" -ef "$root/hooks/$name" ]; then
   echo '[CDSC] Recursive hook configuration.' >&2; exit 2
 fi
-run_old() { if [ -f "$old" ] && [ -x "$old" ]; then "$old" "$@"; fi; }
+run_old() { if [ -f "$old" ] && [ -x "$old" ]; then "$old" "$@" || { rc=$?; echo "[CDSC] Existing hook failed; PII scan not run." >&2; return "$rc"; }; fi; }
 run_guard() {
-  if [ ! -f "$root/active.txt" ] || [ ! -f "$root/run-guard.ps1" ]; then
-    echo '[CDSC] BLOCKED: run CDSC-PII-Guard.bat to repair.' >&2; return 2
-  fi
-  powershell.exe -NoProfile -NonInteractive -File "$root/run-guard.ps1" "$@"
+  [ -f "$root/active.txt" ] && [ -f "$root/rscript.txt" ] || { echo '[CDSC] BLOCKED: repair guard.' >&2; return 2; }
+  active=$(cat "$root/active.txt")
+  case "$active" in ''|*[!0-9a-f]*) return 2;; esac
+  [ "${#active}" -eq 40 ] || return 2
+  release="$root/releases/$active"
+  r=$(cat "$root/rscript.txt")
+  [ -f "$release/engine/run.R" ] && [ -f "$r" ] || { echo '[CDSC] BLOCKED: repair guard.' >&2; return 2; }
+  "$r" --vanilla "$release/engine/run.R" "$root" "$release" "$@"
 }
 case "$name" in
  pre-push)

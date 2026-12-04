@@ -1,3 +1,2 @@
-# CDSC PII Guard 0.3.0
-
-Windows pilot only. See TESTING.md in the distribution. Install from main using the management launcher. All repositories using the global dispatcher are scanned. Existing hooks run first. Complete uninstall removes the guard include and owned files. Local overrides and bypass flags remain limitations.
+# CDSC PII Guard 0.4.1 — clean-start pilot
+Run CDSC-PII-Guard.R using Rscript --vanilla or RStudio Source. After installation, Manage.R in C:/cdsc-pii-guard opens the same management menu. See the accompanying START-HERE.md and TESTING.md for complete instructions. The default personal GitHub URL is for synthetic testing only. Obtain organisational approval for workplace deployment. Git hooks are voluntary preventive controls, not guaranteed DLP.

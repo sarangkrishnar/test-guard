@@ -1,0 +1,3 @@
+root: "C:/cdsc-pii-guard"
+remote: "https://github.com/sarangkrishnar/test-guard.git"
+package_repo: "https://cloud.r-project.org"
