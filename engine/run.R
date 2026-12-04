@@ -1,19 +1,41 @@
-a <- commandArgs(TRUE)
+# run a validation check or scan from the git hook
+args <- commandArgs(TRUE)
 tryCatch({
-  if(length(a)<3L) stop("Missing arguments")
-  root <- a[1]; release <- a[2]; mode <- a[3]
-  source(file.path(release,"engine/common.R"))
-  v <- version(read_one(file.path(release,"VERSION")))
-  m <- policy(root,mode!="message")
-  latest <- version(m[["Latest"]])
-  if(v != latest) {
-    cat("[CDSC] BLOCKED: installed version ",v,", central version ",latest,". Run source('C:/cdsc-pii-guard/Manage.R') and choose Install / Update.\n",sep="",file=stderr())
-    quit(status=3)
+  if (length(args) == 2L && args[1] == "check") {
+    source(file.path(args[2], "engine/common.R"))
+    check_release(args[2])
+    quit(status = 0)
   }
-  tryCatch(deps(release),error=function(e) {
-    cat("[CDSC] BLOCKED: ",conditionMessage(e),"\n",sep="",file=stderr())
-    quit(status=2)
+
+  if (length(args) < 3L) stop("Missing hook arguments")
+  root <- args[1]
+  release <- args[2]
+  mode <- args[3]
+  source(file.path(release, "engine/common.R"))
+
+  installed <- version(read_one(file.path(release, "VERSION")))
+  state <- policy(root, refresh = mode != "message")
+  if (installed != state$latest) {
+    cat("[CDSC PII Guard] UPDATE REQUIRED\n",
+        "Installed version: ", installed, "\n",
+        "Latest confirmed version: ", state$latest, "\n",
+        'Run source("C:/cdsc-pii-guard/Manage.R") in RStudio.\n',
+        "Select 1 - Install / Update, then retry.\n", sep = "")
+    quit(status = 3)
+  }
+  if (mode != "message" && !state$online) {
+    cat("[CDSC PII Guard] Version check unavailable. Scanning with version ",
+        installed, ".\n", sep = "")
+  }
+
+  deps(release)
+  source(file.path(release, "engine/scan.R"))
+  result <- tryCatch(scan_main(mode, args[-(1:3)], release), error = function(e) {
+    message("[CDSC PII Guard] Scan could not finish. Contact the maintainer.")
+    2L
   })
-  source(file.path(release,"engine/scan.R"))
-  quit(status=scan_main(mode,a[-(1:3)],release))
-},error=function(e){cat("[CDSC] BLOCKED: guard unavailable or policy invalid; check connection or run manager to repair.\n",file=stderr());quit(status=2)})
+  quit(status = result)
+}, error = function(e) {
+  message("[CDSC PII Guard] BLOCKED: ", conditionMessage(e))
+  quit(status = 2)
+})

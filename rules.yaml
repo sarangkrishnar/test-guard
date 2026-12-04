@@ -5,23 +5,15 @@ restricted_names: [.env, .renviron, .rhistory, .rdata]
 rules:
   - id: NHS_NUMBER
     enabled: true
-    action: block
-    scope: [line]
     validator: nhs_checksum
     pattern: '(?<![0-9])[0-9]{3}[ -]?[0-9]{3}[ -]?[0-9]{4}(?![0-9])'
   - id: NUMBER_PATTERN
     enabled: true
-    action: block
-    scope: [line]
     # standalone eight-digit numeric sequences.
     pattern: '(?<![0-9])[0-9]{8}(?![0-9])'
   - id: EMAIL
     enabled: true
-    action: block
-    scope: [line]
     pattern: '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
   - id: POSTCODE
     enabled: true
-    action: block
-    scope: [line]
     pattern: '(?i)\b(?:GIR\s?0AA|[A-Z]{1,2}[0-9][A-Z0-9]?\s?[0-9][A-Z]{2})\b'

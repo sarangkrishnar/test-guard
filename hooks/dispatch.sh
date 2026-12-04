@@ -2,7 +2,7 @@
 set -eu
 name=$1; shift
 root='C:/cdsc-pii-guard'
-# The last effective value is ours; the preceding value is the original path.
+# the last effective value is ours; the preceding value is the original path.
 paths=$(git config --type=path --get-all core.hooksPath) || exit 2
 last=$(printf '%s\n' "$paths" | tail -n 1)
 [ "$last" = "$root/hooks" ] || { echo '[CDSC] Unexpected hook configuration.' >&2; exit 2; }
@@ -10,7 +10,7 @@ previous=$(printf '%s\n' "$paths" | sed '$d' | tail -n 1)
 if [ -z "$previous" ]; then
   previous=$(git rev-parse --path-format=absolute --git-common-dir)/hooks
 fi
-# Git expands tilde in configured paths; use Git's path conversion for that case.
+# git expands tilde in configured paths; use git's path conversion for that case.
 case "$previous" in '~/'*) previous="$HOME/${previous#\~/}";; esac
 old="$previous/$name"
 if [ -f "$old" ] && [ "$old" -ef "$root/hooks/$name" ]; then

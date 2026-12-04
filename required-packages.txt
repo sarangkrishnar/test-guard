@@ -1,2 +1,3 @@
-# Required packages:
+# in rstudio, run:
 install.packages("yaml")
+# use your approved r package repository.
