@@ -135,6 +135,6 @@ main <- function() {
     for(rec in extra) unlink(rec$backup)
     stop(e)
   })
-  cat("[CDSC] Installed ",v,". Use this manager for future updates.\n",sep="")
+  cat("[CDSC] Installed ",as.character(v),". Use this manager for future updates.\n",sep="")
 }
 tryCatch(main(),error=function(e) {message("[CDSC] Management failed: ",conditionMessage(e));if(!interactive()) quit(status=1)})
