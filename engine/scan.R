@@ -44,8 +44,19 @@ scan_main <- function(mode,args,release) {
         hit <- which(vapply(lines,match_rule,TRUE))
         for(i in hit) flag(label,i,r$id,r$action)
       }
-      if("multiline" %in% r$scope && !length(hit) && match_rule(paste(lines,collapse=" ")))
-        flag(label,"review file",r$id,r$action)
+      if("multiline" %in% r$scope) {
+        flat <- paste(lines,collapse=" ")
+        m <- gregexpr(r$pattern,flat,perl=TRUE)[[1]]
+        if(m[1]!=-1L) {
+          ends <- cumsum(nchar(lines,type="chars")+1L)
+          for(j in seq_along(m)) {
+            first <- findInterval(m[j]-1L,ends)+1L
+            last <- findInterval(m[j]+attr(m,"match.length")[j]-2L,ends)+1L
+            if(last>first || !first %in% hit)
+              flag(label,if(first==last) first else paste0(first,"-",last),r$id,r$action)
+          }
+        }
+      }
     }
   }
   raw_git <- function(a) {
@@ -62,7 +73,11 @@ scan_main <- function(mode,args,release) {
     vapply(seq_along(e),function(i) rawToChar(b[seq.int(start[i],e[i]-1L)]),"")
   }
   blob <- function(obj,p,label) {
-    scan(p,paste(label,"path"))
+    # A filename may itself contain PII. Suppress it if any configured rule matches.
+    before <- length(findings)
+    scan(p,paste(label,"filename"))
+    if(length(findings)==before) label <- encodeString(p,quote='"')
+    else label <- paste(label,"[filename redacted]")
     if(tolower(tools::file_ext(p)) %in% y$restricted_extensions||tolower(basename(p)) %in% y$restricted_names) {
       flag(label,"-","RESTRICTED_FILE");return()
     }

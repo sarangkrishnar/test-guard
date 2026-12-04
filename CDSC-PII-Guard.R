@@ -7,6 +7,7 @@ main <- function() {
   here <- if(length(files)) dirname(normalizePath(tail(files,1))) else
     if(length(arg)) dirname(normalizePath(sub("^--file=","",arg[1]))) else stop("Use RStudio Source or Rscript.")
   source(file.path(here,"engine/common.R"),local=TRUE)
+  source(file.path(here,"engine/registration.R"),local=TRUE)
   original_libs <- .libPaths(); on.exit(.libPaths(original_libs),add=TRUE)
   # Stable launcher location is needed even when YAML is missing or damaged.
   root <- "C:/cdsc-pii-guard"
@@ -27,7 +28,7 @@ main <- function() {
   n <- git(c("rev-parse","--local-env-vars"))
   saved <- Sys.getenv(n,unset=NA_character_); names(saved)<-n
   on.exit({Sys.unsetenv(n); if(any(!is.na(saved))) do.call(Sys.setenv,as.list(saved[!is.na(saved)]))},add=TRUE)
-  Sys.unsetenv(n)
+  Sys.unsetenv(setdiff(n,"GIT_CONFIG_GLOBAL"))
   includes <- function() git(c("config","--global","--get-all","include.path"),allowed=c(0L,1L))
   effective <- function() git(c("config","--get","core.hooksPath"),allowed=c(0L,1L))
   active <- function() {
@@ -43,9 +44,8 @@ main <- function() {
     if(!owned()) {cat("[CDSC] Not installed\n");return()}
     rel <- active()
     cat("Installed:",read_one(file.path(rel,"VERSION")),"\n")
-    cat("Effective hooks:",effective(),"\n")
+    verify_contexts(hooks)
     if(choice=="4") {
-      if(!identical(effective(),hooks)) fail("Dispatcher not effective")
       deps(rel); source(file.path(rel,"tests/self-test.R"),local=TRUE); self_test(rel)
     }
     return()
@@ -53,12 +53,11 @@ main <- function() {
   if(choice=="2") {
     if(!owned()) fail("Not an owned V4 installation; use original V3 manager if applicable")
     if(!identical(ask("Complete removal disables protection. Type UNINSTALL: "),"UNINSTALL")) return()
-    if(include %in% includes()) git(c("config","--global","--fixed-value","--unset-all","include.path",include))
-    if(include %in% includes()||hooks %in% git(c("config","--get-all","core.hooksPath"),allowed=c(0L,1L))) fail("Registration remains; retaining files")
+    unregister_all(root,include,hooks)
     # Retain unknown root entries. Refuse linked paths; review manually if present.
     entries <- list.files(root,all.files=TRUE,full.names=TRUE,no..=TRUE,recursive=TRUE,include.dirs=TRUE)
     if(any(nzchar(Sys.readlink(c(root,entries))),na.rm=TRUE)) fail("Linked path found; files retained")
-    names <- c("Manage.R","hooks","releases","source.git","gitconfig","active.txt","policy.dcf","rscript.txt")
+    names <- c("registrations.rds",basename(vapply(registered_paths(root),function(r) r$backup,"")), "Manage.R","hooks","releases","source.git","gitconfig","active.txt","policy.dcf","rscript.txt")
     for(n in names) if(unlink(file.path(root,n),recursive=TRUE)!=0L) fail("Removal incomplete")
     unlink(owner)
     if(!length(list.files(root,all.files=TRUE,no..=TRUE))) unlink(root,recursive=TRUE)
@@ -85,6 +84,7 @@ main <- function() {
     if(!dir.create(root,recursive=TRUE)) fail("Cannot create guard directory")
     write_one("CDSC-GUARD-V4",owner)
   }
+  if(file.exists(file.path(root,"active.txt"))&&!file.exists(file.path(root,"registrations.rds"))) fail("Legacy pilot detected. Uninstall v0.4.1 and remove manual registration first.")
   dir.create(file.path(root,"releases"),showWarnings=FALSE)
   cache <- file.path(root,"source.git")
   if(!dir.exists(cache)) {
@@ -124,13 +124,15 @@ main <- function() {
   write_one(r,file.path(root,"rscript.txt"))
   write_one(c(paste("Latest:",v),paste("Minimum:",min),paste("Checked:",as.numeric(Sys.time()))),file.path(root,"policy.dcf"))
   git(c("config","--file",include,"core.hooksPath",hooks))
-  added <- !include %in% includes()
-  if(added) git(c("config","--global","--add","include.path",include))
-  tryCatch({
-    if(!identical(effective(),hooks)) fail("Other configuration overrides dispatcher")
-    write_one(sha,file.path(root,"active.txt"))
-  },error=function(e) {
-    if(added) git(c("config","--global","--fixed-value","--unset-all","include.path",include))
+  # Activate only after both environments are verified. Keep old release on failed registration.
+  prior <- registered_paths(root)
+  register_all(root,include,hooks)
+  tryCatch(write_one(sha,file.path(root,"active.txt")),error=function(e) {
+    now <- registered_paths(root)
+    extra <- if(length(now)>length(prior)) now[seq.int(length(prior)+1L,length(now))] else list()
+    for(rec in rev(extra)) remove_registration(rec,include)
+    save_registrations(root,prior)
+    for(rec in extra) unlink(rec$backup)
     stop(e)
   })
   cat("[CDSC] Installed ",v,". Use this manager for future updates.\n",sep="")

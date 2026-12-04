@@ -14,5 +14,9 @@ self_test <- function(release) {
     writeLines(x,f)
     stopifnot(scan_main("message",f,release)==1L)
   }
+  # Verify that a multiline finding has an actual line range, without exposing values.
+  writeLines(c("x <- 1",'patient_id <-',' "SYNTHETIC-001"'),f)
+  out <- capture.output(status <- scan_main("message",f,release))
+  stopifnot(status==1L,any(grepl("2-3",out,fixed=TRUE)),!any(grepl("SYNTHETIC-001",out,fixed=TRUE)))
   cat("[CDSC] Synthetic self-tests passed\n")
 }
