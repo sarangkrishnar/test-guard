@@ -5,8 +5,10 @@ read_one <- function(p) {
   trimws(x)
 }
 version <- function(x) {
-  if(length(x)!=1L || !grepl("^[0-9]+[.][0-9]+[.][0-9]+$",x)) fail("Invalid version")
-  package_version(x)
+  if(length(x)!=1L || is.na(x) || !grepl("^[1-9][0-9]*$",x)) fail("Invalid positive integer VERSION")
+  v <- suppressWarnings(as.integer(x))
+  if(is.na(v)) fail("VERSION exceeds integer range")
+  v
 }
 git <- function(a, allowed=0L, timeout=0) {
   f <- tempfile(); on.exit(unlink(f))
@@ -39,51 +41,30 @@ policy <- function(root, refresh=TRUE) {
       neutral({
         sha <- git(c(paste0("--git-dir=",cache),"rev-parse","refs/heads/main"))
         latest <- git(c(paste0("--git-dir=",cache),"show",paste0(sha,":VERSION")))
-        minimum <- git(c(paste0("--git-dir=",cache),"show",paste0(sha,":MINIMUM_VERSION")))
-        if(version(minimum)>version(latest)) fail("Invalid online policy")
-        write_one(c(paste("Latest:",latest),paste("Minimum:",minimum),paste("Checked:",as.numeric(Sys.time()))),p)
+        version(latest)
+        write_one(c(paste("Latest:",latest),paste("Checked:",as.numeric(Sys.time()))),p)
       })
     } else cat("[CDSC] Online check unavailable; checking cached policy.\n",file=stderr())
   }
   m <- read.dcf(p)[1,]
   age <- as.numeric(Sys.time())-as.numeric(m[["Checked"]])
-  if(!is.finite(age)||age<0||age>7*86400||version(m[["Minimum"]])>version(m[["Latest"]])) fail("Invalid or expired version policy")
+  if(!is.finite(age)||age<0||age>7*86400) fail("Invalid or expired version policy")
   m
 }
-library_path <- function(release) file.path(release,"r-library",paste(R.version$major,strsplit(R.version$minor,".",fixed=TRUE)[[1]][1],sep="."))
-# Required packages are declared in R, not in a dependency manifest.
-# Bootstrap source is deliberately fixed: YAML is needed to read config.yaml.
-BOOTSTRAP_REPO <- "https://cloud.r-project.org"
-REQUIRED_PACKAGES <- c(yaml="2.3.10")
-ensure_packages <- function(lib, repo=NULL) {
-  if(!is.null(repo)) dir.create(lib,recursive=TRUE,showWarnings=FALSE)
-  if(!dir.exists(lib)) fail("Required R package library missing. Run Manage.R > Install / Update to repair.")
-  .libPaths(c(lib,.Library),include.site=FALSE)
-  for(p in names(REQUIRED_PACKAGES)) {
-    v <- package_version(REQUIRED_PACKAGES[[p]])
-    available <- function() tryCatch(packageVersion(p,lib.loc=lib)>=v,error=function(e) FALSE)
-    if(!available()&&!is.null(repo)) {
-      cat("[CDSC] Installing ",p," into the guard library.\n",sep="")
-      tryCatch(install.packages(p,lib=lib,repos=repo,dependencies=NA,
-        type=if(.Platform$OS.type=="windows") "binary" else "source"),
-        error=function(e) fail(paste("Unable to install required R package",p,". Check approved package repository access.")))
-    }
-    if(!available()) fail(paste0("Required R package '",p,"' (>= ",v,") is missing or outdated. Run Manage.R > Install / Update; check package repository access."))
-    if(!requireNamespace(p,lib.loc=lib,quietly=TRUE))
-      fail(paste0("Required R package '",p,"' failed to load. Run Manage.R > Install / Update to repair."))
-  }
-  invisible(lib)
+# Packages are installed manually into the normal R user/site library.
+deps <- function(release) {
+  if(!requireNamespace("yaml",quietly=TRUE))
+    fail("Required R package yaml is missing or cannot load. Open RStudio outside renv, run install.packages('yaml'), then retry. See required-packages.txt.")
+  invisible(TRUE)
 }
-deps <- function(release, repo=NULL) ensure_packages(library_path(release),repo)
-
 load_config <- function(path) {
   cfg <- yaml::read_yaml(path,eval.expr=FALSE)
-  expected <- c("root","remote","package_repo")
+  expected <- c("root","remote")
   if(!is.list(cfg)||anyDuplicated(names(cfg))||!setequal(names(cfg),expected)||
      !all(vapply(cfg,function(x) is.character(x)&&length(x)==1L&&!is.na(x)&&nzchar(x),TRUE)))
-    fail("Invalid config.yaml; expected root, remote and package_repo.")
+    fail("Invalid config.yaml; expected root and remote.")
   if(!identical(cfg$root,"C:/cdsc-pii-guard")) fail("This Windows pilot requires root C:/cdsc-pii-guard.")
-  if(!grepl("^https://",cfg$remote)||!grepl("^https://",cfg$package_repo))
+  if(!grepl("^https://",cfg$remote))
     fail("Use approved HTTPS repository URLs in config.yaml.")
   cfg
 }

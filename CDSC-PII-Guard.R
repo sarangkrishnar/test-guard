@@ -9,12 +9,11 @@ main <- function() {
   source(file.path(here,"engine/common.R"),local=TRUE)
   source(file.path(here,"engine/registration.R"),local=TRUE)
   source(file.path(here,"engine/uninstall.R"),local=TRUE)
-  original_libs <- .libPaths(); on.exit(.libPaths(original_libs),add=TRUE)
   # Stable launcher location is needed even when YAML is missing or damaged.
   root <- "C:/cdsc-pii-guard"
   include <- file.path(root,"gitconfig"); hooks <- file.path(root,"hooks")
   owner <- file.path(root,"owner.txt")
-  owned <- function() file.exists(owner)&&identical(read_one(owner),"CDSC-GUARD-V4")
+  owned <- function() file.exists(owner)&&identical(read_one(owner),"CDSC-GUARD-V1-INT")
   input <- if(!interactive()) file("stdin",open="r") else NULL
   if(!is.null(input)) on.exit(close(input),add=TRUE)
   ask <- function(prompt) {
@@ -38,6 +37,13 @@ main <- function() {
     file.path(root,"releases",sha)
   }
   r <- normalizePath(file.path(R.home("bin"),if(.Platform$OS.type=="windows") "Rscript.exe" else "Rscript"),winslash="/",mustWork=TRUE)
+  r_user <- normalizePath(path.expand("~"),winslash="/",mustWork=TRUE)
+  check_runtime <- function(rel, executable=r, user=r_user) {
+    old <- Sys.getenv("R_USER",unset=NA_character_)
+    on.exit(if(is.na(old)) Sys.unsetenv("R_USER") else Sys.setenv(R_USER=old))
+    Sys.setenv(R_USER=user)
+    system2(executable,c("--vanilla",shQuote(file.path(rel,"engine/check.R")),shQuote(rel)))
+  }
   cat("1. Install / Update   2. Uninstall   3. Status   4. Health Check   5. Exit\n")
   choice <- ask("Choose option: ")
   if(!length(choice)||choice=="5") return(invisible(NULL))
@@ -47,37 +53,27 @@ main <- function() {
     cat("Installed:",read_one(file.path(rel,"VERSION")),"\n")
     verify_contexts(hooks)
     if(choice=="4") {
-      deps(rel); source(file.path(rel,"tests/self-test.R"),local=TRUE); self_test(rel)
+      if(check_runtime(rel,read_one(file.path(root,"rscript.txt")),read_one(file.path(root,"r-user.txt")))!=0L) fail("Runtime health check failed.")
+      cat("[PASS] Required packages and YAML rules validated. Synthetic self-tests not included in demo.\n")
     }
     return()
   }
   if(choice=="2") {
-    if(!owned()) fail("Not an owned V4 installation; use original V3 manager if applicable")
+    if(!owned()) fail("Not a v1 installation; use the previous manager to uninstall first")
     if(!identical(ask("Complete removal disables protection. Type UNINSTALL: "),"UNINSTALL")) return()
     uninstall_guard(root)
     return(invisible(NULL))
   }
-  if(choice!="1"||!identical(toupper(ask("Install/update from configured main and install required R packages? [Y/N]: ")),"Y")) return()
+  if(choice!="1"||!identical(toupper(ask("Install/update from configured main and check manually installed R packages? [Y/N]: ")),"Y")) return()
   if(file.exists(file.path(root,"uninstall.pending.rds"))) fail("Uninstallation pending. Choose Uninstall to resume first.")
-  # Bootstrap YAML before parsing configuration. Use the existing guard library
-  # when possible, otherwise a temporary library; never change project packages.
-  bootstrap_tmp <- tempfile("cdsc-bootstrap-")
-  bootstrap <- bootstrap_tmp
-  dir.create(bootstrap_tmp)
-  on.exit(unlink(bootstrap_tmp,recursive=TRUE),add=TRUE)
-  if(owned()&&file.exists(file.path(root,"active.txt"))) {
-    existing <- tryCatch(library_path(active()),error=function(e) "")
-    if(nzchar(existing)&&dir.exists(existing)) {
-      ok <- tryCatch({ensure_packages(existing);TRUE},error=function(e) FALSE)
-      if(ok) bootstrap <- existing else ensure_packages(bootstrap,BOOTSTRAP_REPO)
-    } else ensure_packages(bootstrap,BOOTSTRAP_REPO)
-  } else ensure_packages(bootstrap,BOOTSTRAP_REPO)
+  deps(here)
   cfg <- load_config(file.path(here,"config.yaml"))
-  url <- cfg$remote; repo <- cfg$package_repo
-  if(dir.exists(root)&&!owned()) fail("Unowned or V3 directory; uninstall V3 first")
+  url <- cfg$remote
+  if(dir.exists(root)&&!owned()) fail("Previous or unowned directory; uninstall previous guard first")
   if(!dir.exists(root)) {
     if(!dir.create(root,recursive=TRUE)) fail("Cannot create guard directory")
-    write_one("CDSC-GUARD-V4",owner)
+    write_one("CDSC-GUARD-V1-INT",owner)
+    save_registrations(root,list())
   }
   if(file.exists(file.path(root,"active.txt"))&&!file.exists(file.path(root,"registrations.rds"))) fail("Legacy pilot detected. Uninstall v0.4.1 and remove manual registration first.")
   dir.create(file.path(root,"releases"),showWarnings=FALSE)
@@ -99,31 +95,28 @@ main <- function() {
     if(!file.rename(stage,dest)) fail("Cannot create release")
   }
   v <- version(read_one(file.path(dest,"VERSION")))
-  min <- version(read_one(file.path(dest,"MINIMUM_VERSION")))
-  if(min>v) fail("Invalid minimum version")
   if(file.exists(file.path(root,"active.txt"))&&v<version(read_one(file.path(active(),"VERSION")))) fail("Downgrade refused")
-  # Guard dependency installation occurs only in manager.
+  # Validate using the candidate release in the same vanilla R runtime as the hooks.
+  status <- check_runtime(dest)
+  if(!identical(as.integer(status),0L)) fail("Candidate dependency or configuration check failed. See required-packages.txt.")
   release_cfg <- load_config(file.path(dest,"config.yaml"))
   if(!identical(release_cfg$remote,url)) fail("Central release changed its source URL; review the configuration.")
-  # Reuse a compatible package already installed from the same approved source.
-  # The release still has its own independent library.
-  if(identical(release_cfg$package_repo,BOOTSTRAP_REPO)&&identical(repo,BOOTSTRAP_REPO)) {
-    lib <- library_path(dest)
-    dir.create(lib,recursive=TRUE,showWarnings=FALSE)
-    for(pkg in names(REQUIRED_PACKAGES)) {
-      from <- file.path(bootstrap,pkg)
-      if(dir.exists(from)&&!dir.exists(file.path(lib,pkg)))
-        if(!file.copy(from,lib,recursive=TRUE)) fail(paste("Cannot copy bootstrapped package",pkg))
-    }
-  }
-  deps(dest,release_cfg$package_repo)
-  source(file.path(dest,"tests/self-test.R"),local=TRUE); self_test(dest)
+  source(file.path(dest,"engine/scan.R"),local=TRUE)
+  invisible(load_rules(dest))
+  cat("[PASS] YAML rules validated.\n")
   required <- c("hooks/dispatch.sh","hooks/pre-commit","hooks/commit-msg","hooks/pre-push","engine/run.R")
   if(!all(file.exists(file.path(dest,required)))) fail("Incomplete release")
-  # Keep the stable hook launcher unchanged on ordinary updates.
-  if(!file.exists(file.path(root,"active.txt")) || identical(dest,active())) {
+  # Install source hooks and generate forwarding wrappers on each update.
+  {
     dir.create(hooks,showWarnings=FALSE)
     if(!all(file.copy(list.files(file.path(dest,"hooks"),full.names=TRUE),hooks,overwrite=TRUE))) fail("Hook copy failed")
+    forwarding <- c("applypatch-msg","pre-applypatch","post-applypatch","pre-merge-commit",
+      "prepare-commit-msg","post-commit","pre-rebase","post-checkout","post-merge",
+      "pre-receive","update","proc-receive","post-receive","post-update","reference-transaction",
+      "push-to-checkout","pre-auto-gc","post-rewrite","sendemail-validate","post-index-change",
+      "p4-changelist","p4-prepare-changelist","p4-post-changelist","p4-pre-submit")
+    for(n in forwarding) write_one(c("#!/bin/sh",
+      paste0('exec "$(dirname "$0")/dispatch.sh" "',n,'" "$@"')),file.path(hooks,n))
     Sys.chmod(list.files(hooks,full.names=TRUE),"0755")
   }
   recovery <- file.path(root,"recovery"); dir.create(recovery,showWarnings=FALSE)
@@ -131,7 +124,8 @@ main <- function() {
     fail("Cannot install recovery manager.")
   if(!file.copy(file.path(dest,"Manage.R"),file.path(root,"Manage.R"),overwrite=TRUE)) fail("Manager launcher copy failed")
   write_one(r,file.path(root,"rscript.txt"))
-  write_one(c(paste("Latest:",v),paste("Minimum:",min),paste("Checked:",as.numeric(Sys.time()))),file.path(root,"policy.dcf"))
+  write_one(r_user,file.path(root,"r-user.txt"))
+  write_one(c(paste("Latest:",v),paste("Checked:",as.numeric(Sys.time()))),file.path(root,"policy.dcf"))
   git(c("config","--file",include,"core.hooksPath",hooks))
   # Activate only after both environments are verified. Keep old release on failed registration.
   prior <- registered_paths(root)

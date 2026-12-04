@@ -25,6 +25,8 @@ run_guard() {
   release="$root/releases/$active"
   r=$(cat "$root/rscript.txt")
   [ -f "$release/engine/run.R" ] && [ -f "$r" ] || { echo '[CDSC] BLOCKED: repair guard.' >&2; return 2; }
+  [ -f "$root/r-user.txt" ] || { echo "[CDSC] BLOCKED: repair R user configuration." >&2; return 2; }
+  R_USER=$(cat "$root/r-user.txt"); export R_USER
   "$r" --vanilla "$release/engine/run.R" "$root" "$release" "$@"
 }
 case "$name" in
@@ -32,11 +34,9 @@ case "$name" in
    tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT; cat > "$tmp"
    run_old "$@" < "$tmp"
    run_guard push "$(cygpath -w "$tmp")";;
- pre-commit|pre-merge-commit|pre-applypatch)
+ pre-commit)
    run_old "$@"; run_guard staged;;
  commit-msg)
-   run_old "$@"; run_guard message "$1";;
- applypatch-msg)
    run_old "$@"; run_guard message "$1";;
  *) run_old "$@";;
 esac

@@ -8,7 +8,7 @@ uninstall_guard <- function(root) {
   owner <- file.path(root,"owner.txt")
   marker <- file.path(root,"uninstall.pending.rds")
   include <- file.path(root,"gitconfig"); hooks <- file.path(root,"hooks")
-  if(!file.exists(owner)||!identical(read_one(owner),"CDSC-GUARD-V4"))
+  if(!file.exists(owner)||!identical(read_one(owner),"CDSC-GUARD-V1-INT"))
     fail("Not an owned CDSC guard installation.")
   # Refuse linked directories before making any configuration changes.
   paths <- c(root,list.files(root,all.files=TRUE,full.names=TRUE,no..=TRUE,
@@ -39,17 +39,6 @@ uninstall_guard <- function(root) {
        with_git_env(env,hooks %in% git(c("config","--get-all","core.hooksPath"),allowed=c(0L,1L))))
       fail("Guard reference remains; recovery files retained.")
   }
-  # Only unload packages whose actual namespace lives inside the guard.
-  # Never unload analyst/project packages.
-  prefix <- paste0(tolower(normalizePath(root,winslash="/",mustWork=TRUE)),"/")
-  for(pkg in rev(loadedNamespaces())) {
-    loc <- tryCatch(normalizePath(getNamespaceInfo(asNamespace(pkg),"path"),winslash="/",mustWork=FALSE),
-                    error=function(e) "")
-    if(length(loc)==1L&&startsWith(tolower(loc),prefix)) {
-      tryCatch(unloadNamespace(pkg),error=function(e)
-        fail(paste0("Guard package ",pkg," is in use. Close RStudio and rerun Manage.R with Rscript.")))
-    }
-  }
   remove_owned <- function(n) {
     p <- file.path(root,n)
     if(!file.exists(p)&&!dir.exists(p)) return(invisible(NULL))
@@ -59,7 +48,7 @@ uninstall_guard <- function(root) {
     cat("[PASS] Removed ",n,"\n",sep="")
   }
   # Bare Git objects may be read-only; force=TRUE handles removable attributes.
-  for(n in c("source.git","hooks","releases","gitconfig","active.txt","policy.dcf","rscript.txt")) remove_owned(n)
+  for(n in c("source.git","hooks","releases","gitconfig","active.txt","policy.dcf","rscript.txt","r-user.txt")) remove_owned(n)
   # Keep the standalone recovery launcher and metadata until payload cleanup succeeds.
   for(n in state$backups) remove_owned(n)
   remove_owned("registrations.rds")
